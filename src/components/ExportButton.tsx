@@ -1,4 +1,3 @@
-import React from 'react'
 import { useFFmpeg } from '../hooks/useFFmpeg'
 import type { Segment } from '../hooks/useAudioAnalysis'
 

@@ -1,27 +1,113 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
+import { FFmpeg } from '@ffmpeg/ffmpeg'
+import { fetchFile } from '@ffmpeg/util'
 import { detectSilence } from '../utils/silenceDetector'
 
 export type Segment = { start: number; end: number; keep: boolean }
 
-export function useAudioAnalysis() {
+export type AnalysisOptions = {
+  thresholdDb: number
+  minSilenceMs: number
+  paddingMs: number
+}
+
+const DEFAULT_OPTIONS: AnalysisOptions = {
+  thresholdDb: -40,
+  minSilenceMs: 500,
+  paddingMs: 100,
+}
+
+let ffmpegInstance: FFmpeg | null = null
+
+async function initFFmpeg() {
+  if (ffmpegInstance && ffmpegInstance.isLoaded()) {
+    return ffmpegInstance
+  }
+  const ff = new FFmpeg()
+  await ff.load()
+  ffmpegInstance = ff
+  return ff
+}
+
+async function extractAudioBuffer(file: File): Promise<AudioBuffer> {
+  console.log('🎬 Initializing FFmpeg to extract audio...')
+  const ff = await initFFmpeg()
+  
+  const inputName = 'input_video'
+  const outputName = 'output_audio.wav'
+  
+  try {
+    // Write input file to FFmpeg virtual filesystem
+    console.log('📝 Writing video file to FFmpeg FS...')
+    await ff.writeFile(inputName, await fetchFile(file))
+    
+    // Extract audio as WAV using FFmpeg
+    console.log('🎵 Extracting audio with FFmpeg...')
+    await ff.exec(['-i', inputName, '-q:a', '9', '-map', 'a', outputName])
+    
+    // Read the WAV file
+    console.log('📖 Reading extracted audio WAV...')
+    const data = await ff.readFile(outputName)
+    
+    // Clean up
+    ff.deleteFile(inputName)
+    ff.deleteFile(outputName)
+    
+    // Decode the WAV file
+    console.log('🔄 Decoding WAV to AudioBuffer...')
+    const ac = new (window.AudioContext || (window as any).webkitAudioContext)()
+    const audioBuffer = await ac.decodeAudioData(data.buffer)
+    
+    console.log('✅ Audio extracted and decoded! Duration:', audioBuffer.duration)
+    return audioBuffer
+  } catch (error) {
+    console.error('❌ Error extracting audio:', error)
+    throw error
+  }
+}
+
+export function useAudioAnalysis(options?: AnalysisOptions) {
   const [state, setState] = useState<'idle' | 'analyzing' | 'ready'>('idle')
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null)
+  const [audioFile, setAudioFile] = useState<File | null>(null)
   const [segments, setSegments] = useState<Segment[]>([])
+  const opts = { ...DEFAULT_OPTIONS, ...options }
 
   const analyzeFile = useCallback(async (file: File) => {
-    setState('analyzing')
-    const array = await file.arrayBuffer()
-    const ac = new AudioContext()
-    const decoded = await ac.decodeAudioData(array)
-    setAudioBuffer(decoded)
-    const channelData = decoded.getChannelData(0)
-    const sampleRate = decoded.sampleRate
-    const filtered = detectSilence(channelData, sampleRate)
-    setSegments(filtered)
-    setState('ready')
+    try {
+      setState('analyzing')
+      console.log('📥 Starting to analyze file:', file.name, 'Size:', (file.size / 1024 / 1024).toFixed(2), 'MB')
+      
+      // Extract audio using FFmpeg
+      const buffer = await extractAudioBuffer(file)
+      setAudioBuffer(buffer)
+      setAudioFile(file)
+      // Don't set 'ready' here - let useEffect do it after silence detection
+    } catch (error) {
+      console.error('❌ Error in analyzeFile:', error)
+      setState('idle')
+    }
   }, [])
 
-  return { state, audioBuffer, segments, analyzeFile }
+  // Run silence detection when audioBuffer is loaded
+  useEffect(() => {
+    if (!audioBuffer) return
+    console.log('🔍 Running silence detection with options:', opts)
+    
+    try {
+      const channelData = audioBuffer.getChannelData(0)
+      const sampleRate = audioBuffer.sampleRate
+      const filtered = detectSilence(channelData, sampleRate, opts)
+      console.log('✅ Silence detection complete! Found', filtered.length, 'segments')
+      setSegments(filtered)
+      setState('ready')
+    } catch (error) {
+      console.error('❌ Error in silence detection:', error)
+      setState('idle')
+    }
+  }, [opts.thresholdDb, opts.minSilenceMs, audioBuffer])
+
+  return { state, audioBuffer, segments, analyzeFile, audioFile }
 }
 
 export default useAudioAnalysis
