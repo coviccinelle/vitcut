@@ -1,17 +1,27 @@
 import type { Segment } from '../hooks/useAudioAnalysis'
 
 export function buildConcatFilter(segments: Segment[]) {
-  // build filter_complex that trims and concatenates kept segments
-  // This is a simplified placeholder — real implementation must map timestamps precisely
+  const keptSegments = segments.filter((segment) => segment.keep)
+
+  if (keptSegments.length === 0) {
+    throw new Error('No kept segments available for export')
+  }
+
   const parts: string[] = []
-  segments.forEach((s, i) => {
-    if (!s.keep) return
-    parts.push(`[0:v]trim=start=${s.start}:end=${s.end},setpts=PTS-STARTPTS[v${i}]; [0:a]atrim=start=${s.start}:end=${s.end},asetpts=PTS-STARTPTS[a${i}]`)
+  keptSegments.forEach((segment, index) => {
+    parts.push(
+      `[0:v]trim=start=${segment.start}:end=${segment.end},setpts=PTS-STARTPTS[v${index}]`,
+      `[0:a]atrim=start=${segment.start}:end=${segment.end},asetpts=PTS-STARTPTS[a${index}]`,
+    )
   })
-  const labelsV = segments.map((s, i) => (s.keep ? `[v${i}]` : '')).filter(Boolean).join('')
-  const labelsA = segments.map((s, i) => (s.keep ? `[a${i}]` : '')).filter(Boolean).join('')
-  const concat = `${labelsV}${labelsA}concat=n=${segments.filter(s=>s.keep).length}:v=1:a=1[outv][outa]`
-  return parts.join('; ') + '; ' + concat
+
+  const concatInputs = keptSegments
+    .map((_, index) => `[v${index}][a${index}]`)
+    .join('')
+
+  parts.push(`${concatInputs}concat=n=${keptSegments.length}:v=1:a=1[outv][outa]`)
+
+  return parts.join('; ')
 }
 
 export default buildConcatFilter

@@ -1,12 +1,12 @@
-import React from 'react'
+import type { DragEvent, ChangeEvent } from 'react'
 
 export default function DropZone({ onFile, state }: { onFile: (f: File) => void; state: string }) {
-  const handle = (e: React.DragEvent<HTMLDivElement>) => {
+  const handle = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     if (e.dataTransfer.files && e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0])
   }
 
-  const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleInput = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) onFile(e.target.files[0])
   }
 

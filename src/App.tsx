@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import DropZone from './components/DropZone'
 import Timeline from './components/Timeline'
 import Controls from './components/Controls'
 import ExportButton from './components/ExportButton'
+import SegmentList from './components/SegmentList'
 import WordFilter from './components/WordFilter'
+import type { Segment } from './hooks/useAudioAnalysis'
 import { useAudioAnalysis, type AnalysisOptions } from './hooks/useAudioAnalysis'
 import './index.css'
 
@@ -13,14 +15,112 @@ export default function App() {
     minSilenceMs: 500,
     paddingMs: 100,
   })
+  const [editableSegments, setEditableSegments] = useState<Segment[]>([])
+  const [selectedSegmentIndex, setSelectedSegmentIndex] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null)
 
-  const { state, audioBuffer, segments, analyzeFile } = useAudioAnalysis(options)
+  const { state, audioBuffer, segments, analyzeFile, audioFile } = useAudioAnalysis(options)
+
+  useEffect(() => {
+    setEditableSegments(segments)
+    setSelectedSegmentIndex((current) => Math.min(current, Math.max(segments.length - 1, 0)))
+  }, [segments])
+
+  useEffect(() => {
+    if (!audioFile) {
+      setVideoPreviewUrl(null)
+      return
+    }
+
+    const url = URL.createObjectURL(audioFile)
+    setVideoPreviewUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [audioFile])
+
+  const selectedSegment = useMemo(
+    () => editableSegments[selectedSegmentIndex],
+    [editableSegments, selectedSegmentIndex],
+  )
+
+  const toggleSegment = (index: number) => {
+    setEditableSegments((currentSegments) =>
+      currentSegments.map((segment, segmentIndex) =>
+        segmentIndex === index ? { ...segment, keep: !segment.keep } : segment,
+      ),
+    )
+  }
+
+  const setAllSegments = (keep: boolean) => {
+    setEditableSegments((currentSegments) => currentSegments.map((segment) => ({ ...segment, keep })))
+  }
+
+  const invertSegments = () => {
+    setEditableSegments((currentSegments) => currentSegments.map((segment) => ({ ...segment, keep: !segment.keep })))
+  }
+
+  const selectSegment = (index: number) => {
+    setSelectedSegmentIndex(index)
+  }
+
+  const setCurrentKeep = (keep: boolean) => {
+    setEditableSegments((currentSegments) =>
+      currentSegments.map((segment, index) =>
+        index === selectedSegmentIndex ? { ...segment, keep } : segment,
+      ),
+    )
+  }
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!editableSegments.length) return
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+
+      if (event.key === 'ArrowLeft' || event.key === 'j') {
+        event.preventDefault()
+        setSelectedSegmentIndex((current) => Math.max(0, current - 1))
+        return
+      }
+
+      if (event.key === 'ArrowRight' || event.key === 'l') {
+        event.preventDefault()
+        setSelectedSegmentIndex((current) => Math.min(editableSegments.length - 1, current + 1))
+        return
+      }
+
+      if (event.key === 'k') {
+        event.preventDefault()
+        setCurrentKeep(true)
+        return
+      }
+
+      if (event.key === 'x') {
+        event.preventDefault()
+        setCurrentKeep(false)
+        return
+      }
+
+      if (event.key === '+') {
+        event.preventDefault()
+        setZoom((current) => Math.min(8, Number((current + 0.5).toFixed(1))))
+        return
+      }
+
+      if (event.key === '-') {
+        event.preventDefault()
+        setZoom((current) => Math.max(1, Number((current - 0.5).toFixed(1))))
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [editableSegments.length, selectedSegmentIndex])
 
   // Calculate stats
   const totalDuration = audioBuffer?.duration ?? 0
-  const keptDuration = segments.reduce((sum, s) => (s.keep ? sum + (s.end - s.start) : sum), 0)
+  const keptDuration = editableSegments.reduce((sum, segment) => (segment.keep ? sum + (segment.end - segment.start) : sum), 0)
   const cutDuration = totalDuration - keptDuration
-  const keptCount = segments.filter(s => s.keep).length
+  const keptCount = editableSegments.filter((segment) => segment.keep).length
 
   const formatTime = (secs: number) => {
     const mins = Math.floor(secs / 60)
@@ -38,8 +138,68 @@ export default function App() {
         {state !== 'idle' && audioBuffer && (
           <div className="mt-8 space-y-6">
             <Controls options={options} onOptionsChange={setOptions} />
+
+            <div className="bg-gray-800 rounded p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                  <h2 className="text-lg font-semibold">Timeline Zoom</h2>
+                  <p className="text-xs text-gray-400">Use the slider or +/- keys to zoom in and out</p>
+                </div>
+                <div className="text-sm text-gray-300">{zoom.toFixed(1)}x</div>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={8}
+                step={0.5}
+                value={zoom}
+                onChange={(event) => setZoom(Number(event.target.value))}
+                className="w-full"
+              />
+            </div>
             
-            <Timeline audioBuffer={audioBuffer} segments={segments} />
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setAllSegments(true)}>Keep all</button>
+              <button type="button" onClick={() => setAllSegments(false)}>Cut all</button>
+              <button type="button" onClick={invertSegments}>Invert</button>
+              <button type="button" onClick={() => setCurrentKeep(true)}>Keep selected (K)</button>
+              <button type="button" onClick={() => setCurrentKeep(false)}>Cut selected (X)</button>
+            </div>
+
+            {videoPreviewUrl && (
+              <div className="bg-black rounded overflow-hidden border border-gray-700">
+                <video className="w-full max-h-80 bg-black" controls src={videoPreviewUrl} />
+                <div className="px-3 py-2 text-xs text-gray-400 border-t border-gray-700">
+                  This is the original uploaded video preview. Export will keep video + audio, not just sound.
+                </div>
+              </div>
+            )}
+
+            <Timeline
+              audioBuffer={audioBuffer}
+              segments={editableSegments}
+              onToggleSegment={toggleSegment}
+              onSelectSegment={selectSegment}
+              selectedIndex={selectedSegmentIndex}
+              zoom={zoom}
+            />
+
+            <SegmentList
+              segments={editableSegments}
+              selectedIndex={selectedSegmentIndex}
+              onSelect={selectSegment}
+              onToggle={toggleSegment}
+            />
+
+            {selectedSegment && (
+              <div className="bg-gray-800 rounded p-4 text-sm text-gray-200">
+                <div className="font-semibold mb-2">Selected Segment</div>
+                <div>Index: {selectedSegmentIndex + 1}</div>
+                <div>Range: {formatTime(selectedSegment.start)} → {formatTime(selectedSegment.end)}</div>
+                <div>Status: {selectedSegment.keep ? 'Kept' : 'Cut'}</div>
+                <div className="mt-2 text-gray-400">Shortcuts: Left/Right or J/L to move, K keep, X cut, +/- zoom.</div>
+              </div>
+            )}
             
             <div className="bg-gray-800 p-4 rounded text-sm">
               <div className="grid grid-cols-2 gap-4">
@@ -63,7 +223,7 @@ export default function App() {
             </div>
             
             <WordFilter />
-            <ExportButton segments={segments} />
+            <ExportButton segments={editableSegments} file={audioFile} />
           </div>
         )}
       </div>

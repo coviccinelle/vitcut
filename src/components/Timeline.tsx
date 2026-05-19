@@ -1,30 +1,57 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { MouseEvent as ReactMouseEvent } from 'react'
 import type { Segment } from '../hooks/useAudioAnalysis'
 
 interface TimelineProps {
   audioBuffer: AudioBuffer | null
   segments: Segment[]
+  onToggleSegment?: (index: number) => void
+  onSelectSegment?: (index: number) => void
+  selectedIndex?: number
+  zoom?: number
 }
 
-export default function Timeline({ audioBuffer, segments }: TimelineProps) {
+export default function Timeline({
+  audioBuffer,
+  segments,
+  onToggleSegment,
+  onSelectSegment,
+  selectedIndex,
+  zoom = 1,
+}: TimelineProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const [canvasWidth, setCanvasWidth] = useState(0)
 
   useEffect(() => {
-    if (!canvasRef.current || !containerRef.current || !audioBuffer) return
+    if (!containerRef.current) return
+
+    const resizeObserver = new ResizeObserver(() => {
+      setCanvasWidth(containerRef.current?.offsetWidth ?? 0)
+    })
+
+    resizeObserver.observe(containerRef.current)
+    setCanvasWidth(containerRef.current.offsetWidth)
+    return () => resizeObserver.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!canvasRef.current || !containerRef.current || !audioBuffer || canvasWidth <= 0) return
 
     const canvas = canvasRef.current
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    // Set canvas dimensions to match container
     const rect = containerRef.current.getBoundingClientRect()
     const dpr = window.devicePixelRatio || 1
-    canvas.width = rect.width * dpr
+    const displayWidth = rect.width * zoom
+    canvas.width = displayWidth * dpr
     canvas.height = 80 * dpr
-    ctx.scale(dpr, dpr)
+    canvas.style.width = `${displayWidth}px`
+    canvas.style.height = '80px'
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-    const width = rect.width
+    const width = displayWidth
     const height = 80
 
     // Draw background
@@ -81,37 +108,48 @@ export default function Timeline({ audioBuffer, segments }: TimelineProps) {
       ctx.fillRect(startX, 0, segWidth, height)
     })
 
+    if (selectedIndex !== undefined && segments[selectedIndex]) {
+      const seg = segments[selectedIndex]
+      const startX = (seg.start / duration) * width
+      const endX = (seg.end / duration) * width
+      ctx.strokeStyle = '#f59e0b'
+      ctx.lineWidth = 2
+      ctx.strokeRect(startX, 2, endX - startX, height - 4)
+    }
+
     // Add border
     ctx.strokeStyle = '#374151'
     ctx.lineWidth = 1
     ctx.strokeRect(0, 0, width, height)
-  }, [audioBuffer, segments])
+  }, [audioBuffer, segments, canvasWidth, zoom, selectedIndex])
 
-  // Handle resize with ResizeObserver
-  useEffect(() => {
-    if (!containerRef.current) return
+  const handleClick = (event: ReactMouseEvent<HTMLCanvasElement>) => {
+    if (!audioBuffer || !canvasRef.current) return
 
-    const resizeObserver = new ResizeObserver(() => {
-      // Trigger redraw by updating the effect dependencies implicitly
-      if (canvasRef.current) {
-        canvasRef.current.width = containerRef.current?.offsetWidth ?? 0
-      }
-    })
+    const rect = canvasRef.current.getBoundingClientRect()
+    const x = event.clientX - rect.left
+    const duration = audioBuffer.duration
+    const clickedTime = (x / rect.width) * duration
+    const index = segments.findIndex((segment) => clickedTime >= segment.start && clickedTime <= segment.end)
 
-    resizeObserver.observe(containerRef.current)
-    return () => resizeObserver.disconnect()
-  }, [])
+    if (index >= 0) {
+      onSelectSegment?.(index)
+      onToggleSegment?.(index)
+    }
+  }
 
   return (
     <div ref={containerRef} className="timeline-container">
       <canvas
         ref={canvasRef}
-        className="w-full border border-gray-700 rounded bg-gray-800"
-        style={{ display: 'block' }}
+        onClick={handleClick}
+        className="border border-gray-700 rounded bg-gray-800"
+        style={{ display: 'block', cursor: onToggleSegment ? 'pointer' : 'default' }}
       />
       <p className="text-xs text-gray-400 mt-2">
         <span className="inline-block w-3 h-3 bg-green-500 mr-2 align-middle"></span>Kept segments
         <span className="inline-block w-3 h-3 bg-red-500 mr-2 align-middle ml-4"></span>Cut segments
+        {onToggleSegment && <span className="ml-4">Click a segment to toggle keep/cut</span>}
       </p>
     </div>
   )

@@ -20,13 +20,26 @@ const DEFAULT_OPTIONS: AnalysisOptions = {
 let ffmpegInstance: FFmpeg | null = null
 
 async function initFFmpeg() {
-  if (ffmpegInstance && ffmpegInstance.isLoaded()) {
+  if (ffmpegInstance && ffmpegInstance.loaded) {
     return ffmpegInstance
   }
   const ff = new FFmpeg()
   await ff.load()
   ffmpegInstance = ff
   return ff
+}
+
+function toArrayBuffer(data: Uint8Array | string) {
+  if (typeof data === 'string') {
+    const encoded = new TextEncoder().encode(data)
+    const copy = new Uint8Array(encoded.length)
+    copy.set(encoded)
+    return copy.buffer
+  }
+
+  const copy = new Uint8Array(data.length)
+  copy.set(data)
+  return copy.buffer
 }
 
 async function extractAudioBuffer(file: File): Promise<AudioBuffer> {
@@ -56,7 +69,7 @@ async function extractAudioBuffer(file: File): Promise<AudioBuffer> {
     // Decode the WAV file
     console.log('🔄 Decoding WAV to AudioBuffer...')
     const ac = new (window.AudioContext || (window as any).webkitAudioContext)()
-    const audioBuffer = await ac.decodeAudioData(data.buffer)
+    const audioBuffer = await ac.decodeAudioData(toArrayBuffer(data))
     
     console.log('✅ Audio extracted and decoded! Duration:', audioBuffer.duration)
     return audioBuffer

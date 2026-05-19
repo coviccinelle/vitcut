@@ -1,13 +1,22 @@
 import { useFFmpeg } from '../hooks/useFFmpeg'
 import type { Segment } from '../hooks/useAudioAnalysis'
 
-export default function ExportButton({ segments }: { segments: Segment[] }) {
-  const { ready, runCut } = useFFmpeg()
+interface ExportButtonProps {
+  segments: Segment[]
+  file: File | null
+}
+
+export default function ExportButton({ segments, file }: ExportButtonProps) {
+  const { ready, loading, runCut } = useFFmpeg()
 
   return (
     <div className="mt-4">
-      <button disabled={!ready} onClick={() => runCut(segments as any, null as any)} className="bg-blue-600 px-4 py-2 rounded">
-        Export Cut Video
+      <button
+        disabled={!ready || loading || !file || segments.every((segment) => !segment.keep)}
+        onClick={() => runCut(segments, file)}
+        className="bg-blue-600 px-4 py-2 rounded"
+      >
+        {loading ? 'Exporting...' : 'Export Cut Video'}
       </button>
     </div>
   )
