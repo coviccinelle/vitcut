@@ -22,6 +22,8 @@ function toArrayBuffer(data: Uint8Array | string) {
 export function useFFmpeg() {
   const [ready, setReady] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [status, setStatus] = useState('Idle')
 
   useEffect(() => {
     const initFFmpeg = async () => {
@@ -38,9 +40,11 @@ export function useFFmpeg() {
     initFFmpeg()
   }, [])
 
-  async function runCut(segments: Segment[], file: File | null) {
+  async function runCut(segments: Segment[], file: File | null, outputName?: string) {
     if (!file) return
     setLoading(true)
+    setProgress(0)
+    setStatus('Preparing export...')
 
     try {
       if (!ffmpegInstance) {
@@ -49,9 +53,24 @@ export function useFFmpeg() {
       }
 
       const ff = ffmpegInstance
+      ff.on('progress', ({ progress: value }) => {
+        const percent = Math.max(0, Math.min(100, Math.round(value * 100)))
+        setProgress(percent)
+      })
+
+      ff.on('log', ({ message }) => {
+        if (message.includes('frame=')) {
+          setStatus('Encoding video...')
+        }
+      })
+
+      setStatus('Writing input file...')
       await ff.writeFile('input.mp4', await fetchFile(file))
 
+      setStatus('Building cut filter...')
       const filterComplex = buildConcatFilter(segments)
+
+      setStatus('Running FFmpeg...')
       await ff.exec([
         '-i',
         'input.mp4',
@@ -64,23 +83,28 @@ export function useFFmpeg() {
         'output.mp4',
       ])
 
+      setStatus('Preparing download...')
       const outputData = await ff.readFile('output.mp4')
       const blob = new Blob([toArrayBuffer(outputData)], { type: 'video/mp4' })
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `${file.name.replace(/\.[^.]+$/, '')}-cut.mp4`
+      const safeBase = (outputName?.trim() || `${file.name.replace(/\.[^.]+$/, '')}-cut`).replace(/[^a-zA-Z0-9-_ ]/g, '_')
+      link.download = `${safeBase}.mp4`
       link.click()
       URL.revokeObjectURL(url)
+      setProgress(100)
+      setStatus('Done')
     } catch (error) {
       console.error('❌ Export failed:', error)
+      setStatus('Export failed')
       alert('Export failed. Check console for details.')
     } finally {
       setLoading(false)
     }
   }
 
-  return { ready, loading, runCut }
+  return { ready, loading, progress, status, runCut }
 }
 
 export default useFFmpeg

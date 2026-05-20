@@ -34,7 +34,7 @@ export default function SegmentList({ segments, selectedIndex, onSelect, onToggl
               type="button"
               onClick={() => onSelect(index)}
               className={`w-full text-left rounded border px-3 py-2 transition-colors ${
-                active ? 'border-blue-400 bg-blue-500/10' : 'border-gray-700 bg-gray-900/60 hover:border-gray-500'
+                active ? 'border-blue-400 bg-gray-700' : 'border-gray-700 bg-gray-900'
               }`}
             >
               <div className="flex items-center justify-between gap-3">
@@ -47,7 +47,7 @@ export default function SegmentList({ segments, selectedIndex, onSelect, onToggl
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className={`text-xs px-2 py-1 rounded ${segment.keep ? 'bg-green-500/20 text-green-300' : 'bg-red-500/20 text-red-300'}`}>
+                  <span className={`text-xs px-2 py-1 rounded ${segment.keep ? 'bg-green-500 text-gray-100' : 'bg-red-500 text-gray-100'}`}>
                     {segment.keep ? 'Kept' : 'Cut'}
                   </span>
                   <span

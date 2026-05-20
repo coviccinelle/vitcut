@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import DropZone from './components/DropZone'
 import Timeline from './components/Timeline'
 import Controls from './components/Controls'
@@ -19,6 +19,8 @@ export default function App() {
   const [selectedSegmentIndex, setSelectedSegmentIndex] = useState(0)
   const [zoom, setZoom] = useState(1)
   const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null)
+  const [videoCurrentTime, setVideoCurrentTime] = useState(0)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
 
   const { state, audioBuffer, segments, analyzeFile, audioFile } = useAudioAnalysis(options)
 
@@ -30,6 +32,7 @@ export default function App() {
   useEffect(() => {
     if (!audioFile) {
       setVideoPreviewUrl(null)
+      setVideoCurrentTime(0)
       return
     }
 
@@ -168,7 +171,15 @@ export default function App() {
 
             {videoPreviewUrl && (
               <div className="bg-black rounded overflow-hidden border border-gray-700">
-                <video className="w-full max-h-80 bg-black" controls src={videoPreviewUrl} />
+                <video
+                  ref={videoRef}
+                  className="w-full max-h-80 bg-black"
+                  controls
+                  src={videoPreviewUrl}
+                  onTimeUpdate={(event) => setVideoCurrentTime(event.currentTarget.currentTime)}
+                  onSeeked={(event) => setVideoCurrentTime(event.currentTarget.currentTime)}
+                  onLoadedMetadata={(event) => setVideoCurrentTime(event.currentTarget.currentTime)}
+                />
                 <div className="px-3 py-2 text-xs text-gray-400 border-t border-gray-700">
                   This is the original uploaded video preview. Export will keep video + audio, not just sound.
                 </div>
@@ -182,6 +193,7 @@ export default function App() {
               onSelectSegment={selectSegment}
               selectedIndex={selectedSegmentIndex}
               zoom={zoom}
+              playheadTime={videoCurrentTime}
             />
 
             <SegmentList

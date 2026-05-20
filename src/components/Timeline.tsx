@@ -9,6 +9,7 @@ interface TimelineProps {
   onSelectSegment?: (index: number) => void
   selectedIndex?: number
   zoom?: number
+  playheadTime?: number
 }
 
 export default function Timeline({
@@ -18,6 +19,7 @@ export default function Timeline({
   onSelectSegment,
   selectedIndex,
   zoom = 1,
+  playheadTime = 0,
 }: TimelineProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -117,11 +119,20 @@ export default function Timeline({
       ctx.strokeRect(startX, 2, endX - startX, height - 4)
     }
 
+    const clampedPlayhead = Math.max(0, Math.min(playheadTime, duration))
+    const playheadX = (clampedPlayhead / duration) * width
+    ctx.strokeStyle = '#60a5fa'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(playheadX, 0)
+    ctx.lineTo(playheadX, height)
+    ctx.stroke()
+
     // Add border
     ctx.strokeStyle = '#374151'
     ctx.lineWidth = 1
     ctx.strokeRect(0, 0, width, height)
-  }, [audioBuffer, segments, canvasWidth, zoom, selectedIndex])
+  }, [audioBuffer, segments, canvasWidth, zoom, selectedIndex, playheadTime])
 
   const handleClick = (event: ReactMouseEvent<HTMLCanvasElement>) => {
     if (!audioBuffer || !canvasRef.current) return
@@ -149,6 +160,7 @@ export default function Timeline({
       <p className="text-xs text-gray-400 mt-2">
         <span className="inline-block w-3 h-3 bg-green-500 mr-2 align-middle"></span>Kept segments
         <span className="inline-block w-3 h-3 bg-red-500 mr-2 align-middle ml-4"></span>Cut segments
+        <span className="inline-block w-3 h-3 bg-blue-400 mr-2 align-middle ml-4"></span>Playhead
         {onToggleSegment && <span className="ml-4">Click a segment to toggle keep/cut</span>}
       </p>
     </div>
