@@ -56,7 +56,19 @@ async function extractAudioBuffer(file: File): Promise<AudioBuffer> {
     
     // Extract audio as WAV using FFmpeg
     console.log('🎵 Extracting audio with FFmpeg...')
-    await ff.exec(['-i', inputName, '-q:a', '9', '-map', 'a', outputName])
+    // Force a PCM WAV output which is reliably decodable by the Web Audio API
+    await ff.exec([
+      '-i',
+      inputName,
+      '-vn',
+      '-acodec',
+      'pcm_s16le',
+      '-ar',
+      '44100',
+      '-ac',
+      '2',
+      outputName,
+    ])
     
     // Read the WAV file
     console.log('📖 Reading extracted audio WAV...')
@@ -69,7 +81,11 @@ async function extractAudioBuffer(file: File): Promise<AudioBuffer> {
     // Decode the WAV file
     console.log('🔄 Decoding WAV to AudioBuffer...')
     const ac = new (window.AudioContext || (window as any).webkitAudioContext)()
-    const audioBuffer = await ac.decodeAudioData(toArrayBuffer(data))
+    const arrayBuffer = toArrayBuffer(data)
+    if (!arrayBuffer || (arrayBuffer as ArrayBuffer).byteLength < 44) {
+      throw new Error('Extracted audio is empty or too small to be valid')
+    }
+    const audioBuffer = await ac.decodeAudioData(arrayBuffer as ArrayBuffer)
     
     console.log('✅ Audio extracted and decoded! Duration:', audioBuffer.duration)
     return audioBuffer

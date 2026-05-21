@@ -143,6 +143,7 @@ input[type="file"] {
 .text-green-400 { color: #4ade80; }
 
 .text-left { text-align: left; }
+.line-through { text-decoration: line-through; }
 
 /* Background utilities */
 .bg-black { background-color: #000; }

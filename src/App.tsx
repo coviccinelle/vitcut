@@ -15,36 +15,97 @@ export default function App() {
     minSilenceMs: 500,
     paddingMs: 100,
   })
+
   const [editableSegments, setEditableSegments] = useState<Segment[]>([])
   const [selectedSegmentIndex, setSelectedSegmentIndex] = useState(0)
   const [zoom, setZoom] = useState(1)
   const [videoPreviewUrl, setVideoPreviewUrl] = useState<string | null>(null)
   const [videoCurrentTime, setVideoCurrentTime] = useState(0)
+  const [isPlaying, setIsPlaying] = useState(false)
+
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const originalPreviewUrlRef = useRef<string | null>(null)
+  const playbackCheckIntervalRef = useRef<number | null>(null)
 
   const { state, audioBuffer, segments, analyzeFile, audioFile } = useAudioAnalysis(options)
+
+  const selectedSegment = useMemo(
+    () => editableSegments[selectedSegmentIndex],
+    [editableSegments, selectedSegmentIndex],
+  )
+
+  const keptDuration = useMemo(
+    () => editableSegments.reduce((sum, segment) => (segment.keep ? sum + (segment.end - segment.start) : sum), 0),
+    [editableSegments],
+  )
+
 
   useEffect(() => {
     setEditableSegments(segments)
     setSelectedSegmentIndex((current) => Math.min(current, Math.max(segments.length - 1, 0)))
   }, [segments])
 
+  // Set up original video URL when audioFile changes
   useEffect(() => {
     if (!audioFile) {
+      if (originalPreviewUrlRef.current) {
+        URL.revokeObjectURL(originalPreviewUrlRef.current)
+        originalPreviewUrlRef.current = null
+      }
       setVideoPreviewUrl(null)
       setVideoCurrentTime(0)
       return
     }
 
     const url = URL.createObjectURL(audioFile)
+    originalPreviewUrlRef.current = url
     setVideoPreviewUrl(url)
-    return () => URL.revokeObjectURL(url)
+    setVideoCurrentTime(0)
+
+    return () => {
+      URL.revokeObjectURL(url)
+      if (originalPreviewUrlRef.current === url) {
+        originalPreviewUrlRef.current = null
+      }
+    }
   }, [audioFile])
 
-  const selectedSegment = useMemo(
-    () => editableSegments[selectedSegmentIndex],
-    [editableSegments, selectedSegmentIndex],
-  )
+  // Cut-aware playback: skip over cut sections automatically
+  useEffect(() => {
+    if (!videoRef.current || !editableSegments.length) return
+
+    if (playbackCheckIntervalRef.current) {
+      clearInterval(playbackCheckIntervalRef.current)
+    }
+
+    if (!isPlaying) return
+
+    // Check every 100ms if we're in a cut section and skip if needed
+    playbackCheckIntervalRef.current = window.setInterval(() => {
+      if (!videoRef.current) return
+      const currentTime = videoRef.current.currentTime
+      const duration = videoRef.current.duration
+
+      if (!Number.isFinite(currentTime) || !Number.isFinite(duration)) return
+
+      // Find if current time is in a cut segment
+      const cutSegment = editableSegments.find(
+        (seg) => !seg.keep && currentTime >= seg.start && currentTime < seg.end,
+      )
+
+      if (cutSegment) {
+        // Skip to the end of the cut segment (or start of next kept segment)
+        videoRef.current.currentTime = cutSegment.end
+      }
+    }, 100)
+
+    return () => {
+      if (playbackCheckIntervalRef.current) {
+        clearInterval(playbackCheckIntervalRef.current)
+        playbackCheckIntervalRef.current = null
+      }
+    }
+  }, [isPlaying, editableSegments])
 
   const toggleSegment = (index: number) => {
     setEditableSegments((currentSegments) =>
@@ -54,16 +115,23 @@ export default function App() {
     )
   }
 
-  const setAllSegments = (keep: boolean) => {
-    setEditableSegments((currentSegments) => currentSegments.map((segment) => ({ ...segment, keep })))
-  }
-
   const invertSegments = () => {
     setEditableSegments((currentSegments) => currentSegments.map((segment) => ({ ...segment, keep: !segment.keep })))
   }
 
   const selectSegment = (index: number) => {
     setSelectedSegmentIndex(index)
+    if (!videoRef.current) return
+
+    // Seek to the start of the selected segment
+    videoRef.current.currentTime = editableSegments[index].start
+    setVideoCurrentTime(editableSegments[index].start)
+  }
+
+  const onTimelineSeek = (time: number) => {
+    if (!videoRef.current) return
+    videoRef.current.currentTime = time
+    setVideoCurrentTime(time)
   }
 
   const setCurrentKeep = (keep: boolean) => {
@@ -119,9 +187,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [editableSegments.length, selectedSegmentIndex])
 
-  // Calculate stats
   const totalDuration = audioBuffer?.duration ?? 0
-  const keptDuration = editableSegments.reduce((sum, segment) => (segment.keep ? sum + (segment.end - segment.start) : sum), 0)
   const cutDuration = totalDuration - keptDuration
   const keptCount = editableSegments.filter((segment) => segment.keep).length
 
@@ -135,9 +201,9 @@ export default function App() {
     <div className="min-h-screen bg-gray-900 text-gray-100 p-6">
       <div className="max-w-5xl mx-auto">
         <h1 className="text-3xl font-bold mb-6">VitCut — Offline Auto Video Cutter</h1>
-        
+
         <DropZone onFile={analyzeFile} state={state} />
-        
+
         {state !== 'idle' && audioBuffer && (
           <div className="mt-8 space-y-6">
             <Controls options={options} onOptionsChange={setOptions} />
@@ -160,13 +226,9 @@ export default function App() {
                 className="w-full"
               />
             </div>
-            
+
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setAllSegments(true)}>Keep all</button>
-              <button type="button" onClick={() => setAllSegments(false)}>Cut all</button>
               <button type="button" onClick={invertSegments}>Invert</button>
-              <button type="button" onClick={() => setCurrentKeep(true)}>Keep selected (K)</button>
-              <button type="button" onClick={() => setCurrentKeep(false)}>Cut selected (X)</button>
             </div>
 
             {videoPreviewUrl && (
@@ -179,9 +241,13 @@ export default function App() {
                   onTimeUpdate={(event) => setVideoCurrentTime(event.currentTarget.currentTime)}
                   onSeeked={(event) => setVideoCurrentTime(event.currentTarget.currentTime)}
                   onLoadedMetadata={(event) => setVideoCurrentTime(event.currentTarget.currentTime)}
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  onEnded={() => setIsPlaying(false)}
                 />
                 <div className="px-3 py-2 text-xs text-gray-400 border-t border-gray-700">
-                  This is the original uploaded video preview. Export will keep video + audio, not just sound.
+                  Playing original video. Playback automatically skips cut sections.{' '}
+                  <span className="font-semibold">Kept: {formatTime(keptDuration)}</span>{' '}
                 </div>
               </div>
             )}
@@ -189,8 +255,8 @@ export default function App() {
             <Timeline
               audioBuffer={audioBuffer}
               segments={editableSegments}
-              onToggleSegment={toggleSegment}
               onSelectSegment={selectSegment}
+              onSeekTime={onTimelineSeek}
               selectedIndex={selectedSegmentIndex}
               zoom={zoom}
               playheadTime={videoCurrentTime}
@@ -212,7 +278,7 @@ export default function App() {
                 <div className="mt-2 text-gray-400">Shortcuts: Left/Right or J/L to move, K keep, X cut, +/- zoom.</div>
               </div>
             )}
-            
+
             <div className="bg-gray-800 p-4 rounded text-sm">
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -229,11 +295,13 @@ export default function App() {
                 </div>
                 <div>
                   <p className="text-gray-400">Kept Ratio</p>
-                  <p className="text-lg font-semibold text-green-400">{totalDuration > 0 ? ((keptDuration / totalDuration) * 100).toFixed(1) : 0}%</p>
+                  <p className="text-lg font-semibold text-green-400">
+                    {totalDuration > 0 ? ((keptDuration / totalDuration) * 100).toFixed(1) : 0}%
+                  </p>
                 </div>
               </div>
             </div>
-            
+
             <WordFilter />
             <ExportButton segments={editableSegments} file={audioFile} />
           </div>

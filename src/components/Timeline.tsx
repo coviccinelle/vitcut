@@ -5,8 +5,8 @@ import type { Segment } from '../hooks/useAudioAnalysis'
 interface TimelineProps {
   audioBuffer: AudioBuffer | null
   segments: Segment[]
-  onToggleSegment?: (index: number) => void
   onSelectSegment?: (index: number) => void
+  onSeekTime?: (time: number) => void
   selectedIndex?: number
   zoom?: number
   playheadTime?: number
@@ -15,8 +15,8 @@ interface TimelineProps {
 export default function Timeline({
   audioBuffer,
   segments,
-  onToggleSegment,
   onSelectSegment,
+  onSeekTime,
   selectedIndex,
   zoom = 1,
   playheadTime = 0,
@@ -143,9 +143,10 @@ export default function Timeline({
     const clickedTime = (x / rect.width) * duration
     const index = segments.findIndex((segment) => clickedTime >= segment.start && clickedTime <= segment.end)
 
+    onSeekTime?.(clickedTime)
+
     if (index >= 0) {
       onSelectSegment?.(index)
-      onToggleSegment?.(index)
     }
   }
 
@@ -155,13 +156,13 @@ export default function Timeline({
         ref={canvasRef}
         onClick={handleClick}
         className="border border-gray-700 rounded bg-gray-800"
-        style={{ display: 'block', cursor: onToggleSegment ? 'pointer' : 'default' }}
+        style={{ display: 'block', cursor: onSeekTime ? 'pointer' : 'default' }}
       />
       <p className="text-xs text-gray-400 mt-2">
         <span className="inline-block w-3 h-3 bg-green-500 mr-2 align-middle"></span>Kept segments
         <span className="inline-block w-3 h-3 bg-red-500 mr-2 align-middle ml-4"></span>Cut segments
         <span className="inline-block w-3 h-3 bg-blue-400 mr-2 align-middle ml-4"></span>Playhead
-        {onToggleSegment && <span className="ml-4">Click a segment to toggle keep/cut</span>}
+        {onSeekTime && <span className="ml-4">Click timeline to seek preview</span>}
       </p>
     </div>
   )
